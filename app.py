@@ -28,7 +28,12 @@ app.add_middleware(
 MODEL_PATH = "model.h5"
 
 try:
-    model = tf.keras.models.load_model(MODEL_PATH, compile=False)
+    model = tf.keras.models.load_model(
+    MODEL_PATH,
+    compile=False,
+    safe_mode=False
+)
+
     print("✅ Model Loaded Successfully")
 except Exception as e:
     raise RuntimeError(f"❌ Model load failed: {e}")
