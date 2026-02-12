@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image
 import io
 import time
+import os
 
 # -----------------------
 # APP INIT
@@ -12,52 +13,62 @@ import time
 app = FastAPI(title="Age Gender Predictor API")
 
 # -----------------------
-# CORS (Frontend connect)
+# CORS
 # -----------------------
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # production me domain specify karna
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # -----------------------
-# LOAD MODEL (ONCE)
+# PATCH FOR OLD MODELS
+# -----------------------
+from keras.layers import InputLayer
+
+class PatchedInputLayer(InputLayer):
+    def __init__(self, *args, **kwargs):
+        kwargs.pop("batch_shape", None)
+        super().__init__(*args, **kwargs)
+
+# -----------------------
+# LOAD MODEL
 # -----------------------
 MODEL_PATH = "model.h5"
 
 try:
     model = tf.keras.models.load_model(
-    MODEL_PATH,
-    compile=False,
-    safe_mode=False
-)
-
+        MODEL_PATH,
+        compile=False,
+        custom_objects={"InputLayer": PatchedInputLayer}
+    )
     print("✅ Model Loaded Successfully")
+
 except Exception as e:
     raise RuntimeError(f"❌ Model load failed: {e}")
 
 IMG_SIZE = 128
 
 # -----------------------
-# PREPROCESS FUNCTION
+# PREPROCESS
 # -----------------------
 def preprocess(image: Image.Image):
     image = image.resize((IMG_SIZE, IMG_SIZE))
     img = np.array(image)/255.0
-    img = np.expand_dims(img, axis=0)
+    img = np.expand_dims(img, axis=0).astype("float32")
     return img
 
 # -----------------------
-# ROOT ENDPOINT
+# ROOT
 # -----------------------
 @app.get("/")
 def home():
     return {"status": "API running"}
 
 # -----------------------
-# PREDICTION ENDPOINT
+# PREDICT
 # -----------------------
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
@@ -73,7 +84,8 @@ async def predict(file: UploadFile = File(...)):
 
         img = preprocess(image)
 
-        age, gender = model.predict(img)
+        # faster inference than predict()
+        age, gender = model(img, training=False)
 
         inference_time = round(time.time() - start, 3)
 
@@ -89,9 +101,10 @@ async def predict(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-import uvicorn
-import os
-
+# -----------------------
+# SERVER START
+# -----------------------
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
+    import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=port)
